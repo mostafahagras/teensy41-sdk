@@ -1171,7 +1171,7 @@ typedef struct {
     volatile uint32_t RESULT_3_2;
     volatile uint32_t RESULT_5_4;
     volatile uint32_t RESULT_7_6;
-  } TRIG[7];
+  } TRIG[8];
 } IMXRT_ADC_ETC_t;
 
 #define IMXRT_ADC_ETC		(*(IMXRT_ADC_ETC_t *)IMXRT_ADC_ETC_ADDRESS)

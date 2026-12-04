@@ -162,12 +162,12 @@ adc_read_channel(IMXRT_ADCS_t *adc, uint8_t channel) {
   return (int)adc->R0;
 }
 
-/* Valid (ADC, channel) pairs, taken from the pin map: ADC1 carries
- * channels 0,1,2,5..15; ADC2 only 1..4 (A12..A15).  Sampling an
+/* Valid (ADC, channel) pairs on the Teensy 4.1: ADC1 carries
+ * channels 0,1,2,5..15; ADC2 carries channels 0..15. Sampling an
  * unpopulated channel yields a floating result, so it is a
  * compile-time error for constant arguments. */
 #define ADC1_CHANNELS_MASK 0xFFE7u /* 0,1,2,5,6,7,8,9,10,11,12,13,14,15 */
-#define ADC2_CHANNELS_MASK 0x001Eu /* 1,2,3,4                        */
+#define ADC2_CHANNELS_MASK 0xFFFFu /* 0..15                          */
 #define TEENSY_ADC_PAIR_VALID(instance, channel)                               \
   ((channel) <= 15u &&                                                         \
    (((instance) == 1u ? ADC1_CHANNELS_MASK : ADC2_CHANNELS_MASK) &             \
