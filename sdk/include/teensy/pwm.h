@@ -28,6 +28,16 @@ static inline __attribute__((always_inline)) void pwm_configure(uint8_t pin);
 static inline __attribute__((always_inline)) int pwm_write(uint8_t pin,
                                                            uint32_t value);
 
+/** Sets the high pulse width in microseconds, rounded to timer ticks.
+ * Call pwm_init(), pwm_configure(), and pwm_set_frequency() first.
+ * Widths beyond the timer's representable high time are clamped. The
+ * pulse width is independent of pwm_set_resolution(); changing the timer
+ * frequency afterwards changes the pulse width.
+ * @return 0 on success, or -1 if the pin does not support PWM.
+ */
+static inline __attribute__((always_inline)) int pwm_write_us(uint8_t pin,
+                                                              uint32_t us);
+
 /** Sets the PWM frequency for the timer associated with a pin.
  * @param pin A PWM-capable Teensy 4.1 pin.
  * @param frequency_hz Positive frequency in hertz.
@@ -130,6 +140,9 @@ static inline void pwm_invalid_resolution(uint32_t bits) { (void)bits; }
 int pwm_write_flex(IMXRT_FLEXPWM_t *p, uint8_t submodule, uint8_t channel,
                    uint16_t value);
 int pwm_write_quad(IMXRT_TMR_t *p, uint8_t submodule, uint16_t value);
+int pwm_write_us_flex(IMXRT_FLEXPWM_t *p, uint8_t submodule, uint8_t channel,
+                      uint32_t us);
+int pwm_write_us_quad(IMXRT_TMR_t *p, uint8_t submodule, uint32_t us);
 int pwm_frequency_flex(IMXRT_FLEXPWM_t *p, uint8_t submodule, uint8_t channel,
                        float frequency_hz);
 int pwm_frequency_quad(IMXRT_TMR_t *p, uint8_t submodule, float frequency_hz);
@@ -183,6 +196,20 @@ int pwm_frequency_quad(IMXRT_TMR_t *p, uint8_t submodule, float frequency_hz);
       *gpio.mux = muxval;                                                      \
       return pwm_write_quad(TEENSY_PWM_QUAD_POINTER_##module, (module) & 3u,   \
                             (uint16_t)value);                                  \
+    }                                                                          \
+    return -1;
+
+#define TEENSY_PWM_WRITE_US_CASE(number, type, module, channel, muxval)        \
+  case number:                                                                 \
+    if ((type) == 1) {                                                         \
+      *gpio.mux = muxval;                                                      \
+      return pwm_write_us_flex(TEENSY_PWM_FLEX_POINTER_##module,              \
+                               (module) & 3u, channel, us);                    \
+    }                                                                          \
+    if ((type) == 2) {                                                         \
+      *gpio.mux = muxval;                                                      \
+      return pwm_write_us_quad(TEENSY_PWM_QUAD_POINTER_##module,              \
+                               (module) & 3u, us);                             \
     }                                                                          \
     return -1;
 
@@ -252,6 +279,26 @@ static inline
 
   switch (pin) {
     TEENSY_PWM_PIN_MAP(TEENSY_PWM_WRITE_CASE)
+  default:
+    return -1;
+  }
+}
+
+#if defined(__clang__)
+static inline int pwm_write_us(uint8_t pin, uint32_t us)
+    __attribute__((diagnose_if(
+        !TEENSY_PWM_PIN_VALID(pin),
+        "invalid Teensy PWM pin; expected a PWM-capable pin from 0 to 54",
+        "error")));
+#endif
+static inline __attribute__((always_inline)) int pwm_write_us(uint8_t pin,
+                                                              uint32_t us) {
+  gpio_pin_t gpio;
+
+  TEENSY_PWM_VALIDATE_CONSTANT_PIN(pin);
+  gpio = gpio_pin_const(pin);
+  switch (pin) {
+    TEENSY_PWM_PIN_MAP(TEENSY_PWM_WRITE_US_CASE)
   default:
     return -1;
   }

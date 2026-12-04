@@ -131,14 +131,15 @@ static int pwm_write_info(const pwm_pin_info_t *info, const gpio_pin_t *gpio,
 /* Register-block math: reads live hardware state (VAL1/LOAD) and the
  * global duty resolution; one shared copy serves both the typed (const
  * pin) path and the runtime fallback. */
-int pwm_write_flex(IMXRT_FLEXPWM_t *p, uint8_t submodule, uint8_t channel,
-                   uint16_t value) {
+static int pwm_write_flex_ticks(IMXRT_FLEXPWM_t *p, uint8_t submodule,
+                                uint8_t channel, uint32_t cval) {
   uint16_t mask = (uint16_t)(1u << submodule);
   uint32_t modulo = p->SM[submodule].VAL1;
-  uint32_t cval = ((uint32_t)value * (modulo + 1u)) >> pwm_resolution_bits;
 
   if (cval > modulo)
     cval = modulo;
+  if (channel > 2u)
+    return -1;
   p->MCTRL |= FLEXPWM_MCTRL_CLDOK(mask);
   switch (channel) {
   case 0:
@@ -153,16 +154,14 @@ int pwm_write_flex(IMXRT_FLEXPWM_t *p, uint8_t submodule, uint8_t channel,
     p->SM[submodule].VAL5 = cval;
     p->OUTEN |= FLEXPWM_OUTEN_PWMB_EN(mask);
     break;
-  default:
-    return -1;
   }
   p->MCTRL |= FLEXPWM_MCTRL_LDOK(mask);
   return 0;
 }
 
-int pwm_write_quad(IMXRT_TMR_t *p, uint8_t submodule, uint16_t value) {
+static int pwm_write_quad_ticks(IMXRT_TMR_t *p, uint8_t submodule,
+                                uint32_t high) {
   uint32_t modulo = 65537u - p->CH[submodule].LOAD + p->CH[submodule].CMPLD1;
-  uint32_t high = ((uint32_t)value * (modulo - 1u)) >> pwm_resolution_bits;
   uint32_t low;
 
   if (high >= modulo - 1u)
@@ -171,6 +170,42 @@ int pwm_write_quad(IMXRT_TMR_t *p, uint8_t submodule, uint16_t value) {
   p->CH[submodule].LOAD = (uint16_t)(65537u - low);
   p->CH[submodule].CMPLD1 = (uint16_t)high;
   return 0;
+}
+
+int pwm_write_flex(IMXRT_FLEXPWM_t *p, uint8_t submodule, uint8_t channel,
+                   uint16_t value) {
+  uint32_t modulo = p->SM[submodule].VAL1;
+  uint32_t ticks = ((uint32_t)value * (modulo + 1u)) >> pwm_resolution_bits;
+  return pwm_write_flex_ticks(p, submodule, channel, ticks);
+}
+
+int pwm_write_quad(IMXRT_TMR_t *p, uint8_t submodule, uint16_t value) {
+  uint32_t modulo = 65537u - p->CH[submodule].LOAD + p->CH[submodule].CMPLD1;
+  uint32_t ticks = ((uint32_t)value * (modulo - 1u)) >> pwm_resolution_bits;
+  return pwm_write_quad_ticks(p, submodule, ticks);
+}
+
+/* Saturate before narrowing: a uint32_t microsecond value can represent
+ * many more ticks than fit in the hardware counter. */
+static uint32_t pwm_us_to_ticks(uint32_t us, uint32_t prescale) {
+  uint64_t divisor = (uint64_t)1000000u << prescale;
+  uint64_t ticks = ((uint64_t)us * clock_bus_frequency_hz + divisor / 2u) /
+                   divisor;
+  return ticks > UINT32_MAX ? UINT32_MAX : (uint32_t)ticks;
+}
+
+int pwm_write_us_flex(IMXRT_FLEXPWM_t *p, uint8_t submodule, uint8_t channel,
+                      uint32_t us) {
+  uint32_t prescale = (p->SM[submodule].CTRL >> 4) & 7u;
+  return pwm_write_flex_ticks(p, submodule, channel,
+                              pwm_us_to_ticks(us, prescale));
+}
+
+int pwm_write_us_quad(IMXRT_TMR_t *p, uint8_t submodule, uint32_t us) {
+  uint32_t pcs = (p->CH[submodule].CTRL >> 9) & 15u;
+  if (pcs < 8u)
+    return -1;
+  return pwm_write_quad_ticks(p, submodule, pwm_us_to_ticks(us, pcs - 8u));
 }
 
 int pwm_frequency_flex(IMXRT_FLEXPWM_t *p, uint8_t submodule, uint8_t channel,
